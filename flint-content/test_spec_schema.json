@@ -93,6 +93,16 @@
         "world": {
           "$ref": "#/$defs/WorldConfig",
           "description": "World time, weather, and gamerules shared by compatible parallel tests"
+        },
+        "center": {
+          "type": "boolean",
+          "default": false,
+          "description": "Run this test alone using absolute world coordinates. Test [0, 0, 0] maps to world [0, 0, 0]."
+        },
+        "isolate": {
+          "type": "boolean",
+          "default": false,
+          "description": "Run this test in its own tick batch. The usual layout offset applies unless center is enabled."
         }
       },
       "additionalProperties": false
