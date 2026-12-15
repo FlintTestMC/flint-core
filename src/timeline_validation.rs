@@ -296,8 +296,7 @@ mod tests {
                 cleanup: Some(CleanupSpec {
                     region: [[0, 0, 0], [1, 1, 1]],
                 }),
-                player: None,
-                world: Default::default(),
+                ..SetupSpec::default()
             }),
             timeline,
             breakpoints: vec![],

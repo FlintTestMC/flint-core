@@ -7,8 +7,37 @@ use crate::test_spec::TestSpec;
 const DEFAULT_BATCH_PADDING: i32 = 8;
 const FALLBACK_HALF_EXTENT: i32 = 16;
 
-/// Calculate test offsets from cleanup regions with explicit padding between tests.
+/// Group compatible tests between tests that must run alone.
+/// Preserve the order in which each configuration and test first appeared.
+pub fn group_tests_for_execution(tests: Vec<TestSpec>) -> Vec<Vec<TestSpec>> {
+    let mut batches = Vec::new();
+    let mut parallel_batches: Vec<Vec<TestSpec>> = Vec::new();
+    for test in tests {
+        if test.requires_own_batch() {
+            batches.append(&mut parallel_batches);
+            batches.push(vec![test]);
+        } else if let Some(batch) = parallel_batches
+            .iter_mut()
+            .find(|batch| batch[0].world_config() == test.world_config())
+        {
+            batch.push(test);
+        } else {
+            parallel_batches.push(vec![test]);
+        }
+    }
+    batches.append(&mut parallel_batches);
+    batches
+}
+
+/// Calculate offsets for one batch from [`group_tests_for_execution`].
+/// A centered test uses an offset of zero. Other tests are laid out using cleanup bounds.
 pub fn calculate_test_offsets_for_batch(tests: &[TestSpec], padding: i32) -> Vec<[i32; 3]> {
+    if let [test] = tests
+        && test.setup.as_ref().is_some_and(|setup| setup.center)
+    {
+        return vec![[0, 0, 0]];
+    }
+
     let total_tests = tests.len();
     if total_tests == 0 {
         return Vec::new();
@@ -114,8 +143,7 @@ mod tests {
             dependencies: vec![],
             setup: Some(SetupSpec {
                 cleanup: Some(CleanupSpec { region }),
-                player: None,
-                world: Default::default(),
+                ..SetupSpec::default()
             }),
             timeline: vec![],
             breakpoints: vec![],
@@ -152,6 +180,61 @@ mod tests {
             [[-4, 0, -4], [4, 0, 4]],
         )]);
         assert_eq!(offsets, vec![[0, 0, 0]]);
+    }
+
+    #[test]
+    fn centered_and_isolated_specs_run_in_separate_batches() {
+        let region = [[-1, -1, -1], [5, 1, 3]];
+        let parsed = |name, setup: serde_json::Value| -> TestSpec {
+            let mut setup = setup;
+            setup["cleanup"] = serde_json::json!({"region": region});
+            serde_json::from_value(
+                serde_json::json!({"name": name, "setup": setup, "timeline": []}),
+            )
+            .unwrap()
+        };
+        let plain = parsed("plain", serde_json::json!({}));
+        assert!(!plain.requires_own_batch());
+        let serialized = serde_json::to_value(&plain).unwrap();
+        assert!(serialized["setup"].get("center").is_none());
+        assert!(serialized["setup"].get("isolate").is_none());
+
+        let batches = group_tests_for_execution(vec![
+            plain,
+            parsed(
+                "night",
+                serde_json::json!({"world": {"time": "minecraft:night"}}),
+            ),
+            parsed(
+                "second",
+                serde_json::json!({"center": false, "isolate": false}),
+            ),
+            parsed("centered", serde_json::json!({"center": true})),
+            parsed("isolated", serde_json::json!({"isolate": true})),
+            parsed("last", serde_json::json!({})),
+        ]);
+        let names: Vec<Vec<_>> = batches
+            .iter()
+            .map(|batch| batch.iter().map(|test| test.name.as_str()).collect())
+            .collect();
+        assert_eq!(
+            names,
+            [
+                vec!["plain", "second"],
+                vec!["night"],
+                vec!["centered"],
+                vec!["isolated"],
+                vec!["last"]
+            ]
+        );
+        assert_eq!(
+            calculate_test_offsets_for_batch_default(&batches[2]),
+            [[0, 0, 0]]
+        );
+        assert_eq!(
+            calculate_test_offsets_for_batch_default(&batches[3]),
+            [[-2, 0, -1]]
+        );
     }
 
     #[test]

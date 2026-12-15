@@ -44,7 +44,7 @@ pub struct TestSpec {
     pub breakpoints: Vec<u32>,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
 pub struct SetupSpec {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub cleanup: Option<CleanupSpec>,
@@ -52,6 +52,12 @@ pub struct SetupSpec {
     pub player: Option<PlayerConfig>,
     #[serde(default)]
     pub world: WorldConfig,
+    /// Use the coordinates in the test as absolute world coordinates.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub center: bool,
+    /// Execute the test in its own batch.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub isolate: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -892,6 +898,12 @@ impl TestSpec {
 
     pub fn world_config(&self) -> &WorldConfig {
         &self.setup.as_ref().expect("setup is missing").world
+    }
+
+    pub fn requires_own_batch(&self) -> bool {
+        self.setup
+            .as_ref()
+            .is_some_and(|setup| setup.center || setup.isolate)
     }
 
     pub fn cleanup_region(&self) -> [[i32; 3]; 2] {
