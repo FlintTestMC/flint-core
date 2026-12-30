@@ -359,6 +359,8 @@ pub fn create_ci_output(results: &[TestResult], empty: bool) -> String {
                 "name": r.test_name,
                 "ids": r.minecraft_ids,
                 "success": r.success,
+                "skipped": r.skipped,
+                "error": r.failure_reason,
             })
         })
         .collect();
